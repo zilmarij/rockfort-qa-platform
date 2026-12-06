@@ -1,0 +1,6 @@
+conversation_id,channel,agent_email,customer_name,subject,timestamp,speaker,speaker_name,text
+ACME-CALL-2001,phone,agent3@acme-retail.com,Vikram Singh,Return window question,2026-11-22 09:15:04,agent,Arjun,Thank you for calling Acme Retail. How can I help?
+ACME-CALL-2001,,,,,2026-11-22 09:15:20,customer,Vikram Singh,"I bought headphones 45 days ago, can I still return them?"
+ACME-CALL-2001,,,,,2026-11-22 09:15:51,agent,Arjun,"Our standard return window is 30 days, so unfortunately this order is outside it. I can check warranty options for you."
+ACME-CALL-2002,phone,agent1@acme-retail.com,Meera Iyer,Cancel order,2026-11-23 16:40:00,customer,Meera Iyer,I want to cancel order AC-60231 before it ships.
+ACME-CALL-2002,,,,,2026-11-23 16:40:22,agent,Priya,Sure. Orders can be cancelled free of charge until they are dispatched. Your order is cancelled now.

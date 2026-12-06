@@ -1,0 +1,27 @@
+Conversation-ID: ACME-EMAIL-3001
+Channel: email
+Agent-Email: agent2@acme-retail.com
+Customer-Name: Kabir Shah
+Subject: Warranty claim for vacuum cleaner
+
+[2026-11-24 08:30:00] Customer (Kabir Shah): Hello,
+My vacuum cleaner stopped working after 8 months.
+Is it covered under warranty?
+
+Regards,
+Kabir
+[2026-11-24 11:05:00] Agent (Neha): Hi Kabir,
+Yes, all appliances carry a 12-month manufacturer warranty from the delivery date.
+Please reply with a photo of the serial number and we will arrange a pickup.
+
+Best,
+Neha, Acme Retail Support
+---
+Conversation-ID: ACME-EMAIL-3002
+Channel: email
+Agent-Email: agent3@acme-retail.com
+Customer-Name: Sara Thomas
+Subject: Refund status
+
+[2026-11-25 19:12:00] Customer: I returned my order two weeks ago and still have no refund.
+[2026-11-26 09:01:00] Agent (Arjun): Apologies for the delay. Your refund was processed today and will reach you within 24 hours.

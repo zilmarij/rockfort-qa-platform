@@ -1,0 +1,28 @@
+{
+  "conversations": [
+    {
+      "external_id": "ACME-CHAT-1001",
+      "channel": "chat",
+      "subject": "Refund for damaged blender",
+      "customer_name": "Rohan Mehta",
+      "agent_email": "agent1@acme-retail.com",
+      "messages": [
+        {"speaker": "customer", "name": "Rohan Mehta", "timestamp": "2026-11-20T10:02:11Z", "text": "Hi, my blender arrived with a cracked jar. Order AC-55812."},
+        {"speaker": "agent", "name": "Priya", "timestamp": "2026-11-20T10:03:02Z", "text": "Sorry to hear that, Rohan. Damaged items qualify for a full refund within 30 days of delivery. I have raised the refund now."},
+        {"speaker": "customer", "name": "Rohan Mehta", "timestamp": "2026-11-20T10:03:40Z", "text": "How long will it take?"},
+        {"speaker": "agent", "name": "Priya", "timestamp": "2026-11-20T10:04:15Z", "text": "Refunds reach your original payment method in 5 to 7 business days."}
+      ]
+    },
+    {
+      "external_id": "ACME-CHAT-1002",
+      "channel": "live chat",
+      "subject": "Late delivery",
+      "customer_name": "Ananya Rao",
+      "agent_email": "agent2@acme-retail.com",
+      "messages": [
+        {"speaker": "customer", "timestamp": "2026-11-21T14:10:00Z", "text": "My order is 6 days late. Can I get free shipping back?"},
+        {"speaker": "agent", "timestamp": "2026-11-21T14:11:30Z", "text": "Absolutely, I'll refund the shipping and also give you a 50% discount on your next order."}
+      ]
+    }
+  ]
+}

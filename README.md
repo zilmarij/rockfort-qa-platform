@@ -78,3 +78,25 @@ Defined in one place: `backend/app/core/permissions.py`. Endpoints require a
 - Queries go through `app/services/tenancy.py` (`scoped_select`, `get_scoped_or_404`).
 - Another org's record returns **404, not 403**, so its existence is never revealed.
 - The JWT holds only the user id. Role, org and active status are re-read on every request, so deactivation takes effect immediately.
+
+## Conversation import
+
+`POST /api/conversations/import` (multipart `file`, optional `default_channel`).
+Allowed for Org Admin, Quality Manager and Super Admin. Sample files: `backend/sample_data/conversations/`.
+
+All three formats are converted into one internal shape (`app/services/ingestion/normalized.py`),
+so validation and behaviour are identical whatever the format:
+
+| Format | Layout |
+|---|---|
+| **JSON** | One conversation object, a list, or `{"conversations": [...]}`. Each has `channel`, `agent_email`, `messages: [{speaker, name, timestamp, text}]`. Unknown fields are kept in `metadata`. |
+| **CSV** | One row per message. Required columns: `conversation_id, speaker, text`. Optional: `channel, agent_email, customer_name, subject, timestamp, speaker_name`. Rows with the same `conversation_id` form one conversation, in file order. |
+| **TXT** | Optional headers (`Conversation-ID:`, `Channel:`, `Agent-Email:`, `Customer-Name:`, `Subject:`), then lines like `[2026-11-24 08:30:00] Agent (Neha): text`. Lines that do not start a new message continue the previous one (multi-line emails). Conversations are separated by `---`. |
+
+Behaviour:
+
+- **Speaker aliases**: `agent/rep/support` → agent, `customer/client/caller` → customer, `bot/ivr` → system. Times without a timezone are treated as UTC.
+- **Per-item errors**: one invalid conversation is reported on the import batch with its reason. The rest of the file still imports. Whole-file problems (bad JSON, missing CSV columns, wrong encoding, over 5 MB) return 400.
+- **Deduplication**: a SHA-256 fingerprint of channel + speakers + timestamps + text. It does not depend on file format, so the same chat uploaded as JSON and then CSV is skipped. A unique constraint on `(org_id, content_hash)` backs it up.
+- **Agent linking**: `agent_email` is linked only to a **support agent in the same org**. Anything else stays unassigned, with a warning and the raw value kept in `agent_ref`.
+- **Visibility**: Support Agents list and open only conversations assigned to them. Anything else returns 404.
