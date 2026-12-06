@@ -13,18 +13,38 @@ FastAPI · SQLAlchemy 2 + Alembic · PostgreSQL · Qdrant · Redis · React + Vi
 
 ## Run locally
 
+Requires only Docker. From the project root:
+
 ```bash
-cp .env.example .env
-docker compose up -d --build
-docker compose exec api python -m app.seed
-# API docs: http://localhost:8000/docs
+cp .env.example .env            # Windows: copy .env.example .env
+docker compose up -d --build    # starts Postgres, Qdrant, Redis, API; runs DB migrations automatically
+docker compose exec api python -m app.seed   # demo data (idempotent, safe to re-run)
 ```
+
+Check it is running:
+
+- `docker compose ps` shows 4 services up (`docker compose logs api` if the API is not).
+- Open http://localhost:8000/docs, call `POST /api/auth/login` with a test login below,
+  click **Authorize**, paste the `access_token`, then try `GET /api/auth/me`.
+
+Reset all data: `docker compose down -v` (deletes the database volume), then repeat the commands above.
 
 ## Run tests
 
+Tests use an in-memory database, so they never touch the seeded data.
+
+Inside the container (no local Python needed):
+
+```bash
+docker compose exec api pytest
+```
+
+Or locally, in a virtual environment (also gives your editor autocomplete):
+
 ```bash
 cd backend
-python -m venv .venv && .venv\Scripts\activate      # Windows (macOS/Linux: source .venv/bin/activate)
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 pytest
 ```
