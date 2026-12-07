@@ -1,5 +1,7 @@
 from app.models.audit import AuditLog
 from app.models.conversation import Channel, Conversation, ImportBatch, Message, SourceFormat, SpeakerRole
+from app.models.evaluation import (ACTIVE_JOB_STATUSES, ConfigStatus, Evaluation, EvaluationBatch, EvaluationConfig,
+                                   EvaluationExecution, EvaluationJob, JobStatus, Purpose, ReviewStatus)
 from app.models.knowledge import DocStatus, DocType, KnowledgeChunk, KnowledgeDocument
 from app.models.organization import Organization
 from app.models.user import User
@@ -7,6 +9,8 @@ from app.models.versioning import (CriteriaSet, CriteriaSetVersion, ImmutableVer
                                    PromptVersion, VersionStatus)
 
 __all__ = [
+    "ACTIVE_JOB_STATUSES", "ConfigStatus", "Evaluation", "EvaluationBatch", "EvaluationConfig",
+    "EvaluationExecution", "EvaluationJob", "JobStatus", "Purpose", "ReviewStatus",
     "AuditLog", "Channel", "Conversation", "DocStatus", "DocType", "ImportBatch", "KnowledgeChunk",
     "KnowledgeDocument", "Message", "Organization",
     "SourceFormat", "SpeakerRole", "User",

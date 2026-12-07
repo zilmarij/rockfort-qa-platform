@@ -146,6 +146,66 @@ new version → v2 (draft, copied from v1 or any chosen version) ──edit─�
 | `weight`, `pass_score` (1–5), `mandatory` | Used by **deterministic** scoring in code. Failing a mandatory criterion fails the conversation whatever the weighted score. |
 | `channels` | Limits a criterion to phone/chat/email (e.g. the recording notice is phone only). |
 | `rule` | The concrete requirement, rendered into the prompt. This is how **missing** steps are caught: the model knows what should have happened even if the transcript never mentions it. |
-| `anchors` | Evidence that always accompanies the criterion: `pinned_sections` (document + heading path, must belong to the same org) or fixed `search_hints`. A skipped step can't be found by searching with what the agent said, so the criterion brings its own evidence. |
+| `source` | Display label for where the rule comes from (e.g. "Handling Standards > Identity verification"), shown next to findings. |
 
 **Prompts** must contain `{{criteria}}`, `{{evidence}}` and `{{transcript}}`. Unknown placeholders are rejected, and `{{transcript}}` is **not allowed in the system prompt**, so untrusted conversation text never sits in the instruction role. The default prompt (`app/evaluation/default_prompts.py`) treats the transcript as data, reports injection attempts instead of following them, requires `M#`/`C#` citations, and leaves the overall score to code.
+
+## Evaluation engine
+
+**A config** (`/api/evaluation-configs`) is what gets compared and promoted: provider + model, a **published** prompt version, a **published** criteria version, retrieval settings (`max_evidence_chunks` 12, `per_query_k` 3, `cosine_floor`) and token prices for cost estimates. Configs can't be changed after creation (make a new one), so a config id always means the same thing. One config per org is `active` and is used for production evaluations.
+
+**The pipeline** (`app/evaluation/engine.py`) is a fixed sequence of stages, not an agent. That keeps every evaluation reproducible, comparable across configs, and cheap to reason about.
+
+| Stage | What happens |
+|---|---|
+| **load** | Conversation + config + published versions. Criteria that don't apply to the channel are dropped (e.g. the recording notice is phone only). |
+| **queries** | One search query per exchange (customer turn + agent reply). Every turn, greetings included. |
+| **retrieve** | All queries embedded in **one** batched call, then org-filtered hybrid search per query. Remove duplicates, drop matches below the cosine floor, rank by best cosine, keep the top 12 → `C1…C12`. |
+| **render** | Fill the prompt: criteria (weights, pass marks, rules, sources), evidence, and the transcript with messages labelled `M0…`. Transcript text is escaped: no closing `</transcript>`, no forged `[M5]`/`[C2]` labels. |
+| **generate** | One model call, JSON schema enforced, temperature 0. |
+| **validate** | Valid JSON, matches the schema, every applicable criterion scored once, every cited `M#`/`C#` really existed. On failure: **one repair call** with the list of problems, then a clean failure. |
+| **score** | Deterministic code (below). |
+| **persist** | Result + an evidence snapshot, so citations resolve forever. |
+
+**Scoring is done in code, not by the model.**
+- Each 1–5 score becomes 0–100 (`(s−1)/4×100`).
+- The overall score is the weighted average over applicable criteria.
+- A criterion passes at `score ≥ pass_score`. A conversation passes at `overall ≥ pass_threshold` **and** no mandatory criterion failed.
+
+Guardrails, each logged in `adjustments`:
+- **G1:** "verified" or "contradicted" must cite evidence. If the model names an evidence id in its explanation but leaves `evidence_ids` empty (seen with real Gemini output), the id is attached and the verdict kept. Only when no evidence is named anywhere does the verdict become `insufficient_evidence`.
+- **G2:** any policy violation caps mandatory content criteria at 2.
+- **G3:** a detected prompt injection forces human review.
+
+**Prompt-injection defence in three layers:**
+1. **Prompt structure:** the transcript appears only in the user message, inside escaped tags, and is declared as data.
+2. **A code-level pattern detector** that flags injection attempts even when the model is fooled. There's a test where the cheap mock model is fooled and the flag still fires.
+3. **Output constraints:** schema, score bounds, the verdict list, and citation checks.
+
+**Providers:**
+- **Gemini:** structured output; retries on 429, 5xx and timeouts with backoff; thinking tokens counted as output.
+- **Mock** (deterministic, no network):
+  - `mock-strict`: a careful evaluator.
+  - `mock-lenient`: the cheap model that misses violations and is fooled by injection.
+  - Failure modes: `mock-malformed`, `mock-flaky`, `mock-bad-citation`, `mock-timeout`, `mock-ratelimit`.
+
+**Model fallback** (bonus): a config can name a `fallback_model`. If the primary model is still overloaded (503), rate limited (429) or timing out after its retries, the same prompt runs on the backup model. The evaluation stores the model that **actually** answered, and a `FALLBACK` entry in `adjustments` and the execution trace shows why, so a reviewer always knows. Gemini calls use a 120s timeout and low "thinking" (the task is checking text against rules), which keeps an evaluation well inside the time limits.
+
+**Background processing** (`app/services/jobs.py`, `app/workers/arq_worker.py`). Job state lives in **Postgres**; Redis/arq only delivers job ids.
+- **Duplicate prevention:** a partial unique index allows one queued or running job per (conversation, config, purpose). An already-evaluated conversation is skipped unless `force=true`. Re-runs add a new evaluation and keep the old one.
+- **Claiming:** an atomic `UPDATE … WHERE status='queued'`, so two workers can never run the same job.
+- **Retries:** retryable errors go back to the queue with exponential backoff (15s, 30s…), up to 3 attempts. Invalid output and configuration errors fail immediately with the reason.
+- **Cancel:** a queued job is cancelled immediately. A running job stops at the next stage boundary.
+- **Recovery:** a cron job every minute re-queues jobs whose worker died (stale heartbeat), plus queued jobs that were never delivered (e.g. Redis was down when the API queued them).
+
+**Observability:** every attempt is an `EvaluationExecution` (`/api/executions/{id}`): stages with duration and details (which chunks were kept, with their cosine scores), every model call (initial/repair, tokens, latency, error), total tokens, estimated cost, the error type, and the exact prompt, criteria and model used.
+
+**Endpoints:**
+- `POST /api/evaluations`: one conversation, returns a job.
+- `POST /api/evaluations/batch`: by ids or by filters.
+- `GET /api/evaluation-batches/{id}`: progress.
+- `/api/evaluation-jobs` (+ `/cancel`, `/retry`).
+- `GET /api/evaluations` and `/{id}`: the result with resolved evidence and transcript, so `M#`/`C#` citations can be shown.
+- `/api/executions`.
+
+Support agents only see evaluations of their own conversations, and only after a human has reviewed them.

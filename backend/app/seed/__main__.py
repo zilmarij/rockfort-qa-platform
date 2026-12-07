@@ -56,10 +56,13 @@ def seed_orgs_and_users(db) -> dict[str, Organization]:
 
 
 def main() -> None:
+    from app.seed.acme_demo import seed_acme
+
     with SessionLocal() as db:
         seed_orgs_and_users(db)
-        users = db.scalar(select(User.id).limit(1))
-        print(f"Seed complete. Demo password for every user: {DEMO_PASSWORD}" if users else "Nothing seeded")
+        print("Acme Retail demo data:")
+        seed_acme(db)
+        print(f"Seed complete. Demo password for every user: {DEMO_PASSWORD}")
 
 
 if __name__ == "__main__":

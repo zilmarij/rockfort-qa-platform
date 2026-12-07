@@ -15,8 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
-from app.models import (AuditLog, CriteriaSet, CriteriaSetVersion, KnowledgeDocument, PromptTemplate,
-                        PromptVersion, VersionStatus)
+from app.models import AuditLog, CriteriaSet, CriteriaSetVersion, PromptTemplate, PromptVersion, VersionStatus
 
 
 @dataclass(frozen=True)
@@ -56,19 +55,6 @@ def summary(parent, cls):
     out.latest_published_version = max(published) if published else None
     out.has_draft = any(v.status == VersionStatus.DRAFT for v in parent.versions)
     return out
-
-
-def validate_pins(db: Session, org_id: uuid.UUID, criteria: list[dict]) -> None:
-    """Pinned evidence must be documents of the SAME org (no cross-tenant pinning)."""
-    doc_ids = {uuid.UUID(str(p["document_id"])) for c in criteria for p in c.get("anchors", {}).get("pinned_sections", [])}
-    if not doc_ids:
-        return
-    found = set(db.scalars(select(KnowledgeDocument.id).where(KnowledgeDocument.id.in_(doc_ids),
-                                                              KnowledgeDocument.org_id == org_id)))
-    missing = doc_ids - found
-    if missing:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
-                            f"pinned document(s) not found in this organization: {', '.join(map(str, missing))}")
 
 
 def create(db: Session, kind: VersionedKind, *, org_id: uuid.UUID, actor_id: uuid.UUID, name: str,

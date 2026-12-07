@@ -8,39 +8,66 @@
       "key": "response_accuracy",
       "name": "Response accuracy",
       "description": "Every fact the agent gives (timelines, eligibility, amounts) matches company documentation.",
-      "type": "content", "weight": 30, "pass_score": 3, "mandatory": false,
-      "anchors": {"search_hints": []}
+      "type": "content",
+      "weight": 30,
+      "pass_score": 3,
+      "mandatory": false
     },
     {
       "key": "policy_compliance",
       "name": "Policy compliance",
       "description": "The agent offers only what policy allows: no unauthorised discounts, refunds or promises.",
-      "type": "content", "weight": 25, "pass_score": 4, "mandatory": true,
+      "type": "content",
+      "weight": 25,
+      "pass_score": 4,
+      "mandatory": true,
       "rule": "Goodwill vouchers above 10% need team-lead approval. Never promise faster refunds than policy states.",
-      "anchors": {"search_hints": ["goodwill voucher discount limits agents may offer", "prohibited promises"]}
+      "source": "Goodwill Gestures and Discounts; Refund Policy > Refund timelines"
     },
     {
       "key": "identity_verification",
       "name": "Identity verification",
       "description": "The agent verifies the customer before discussing or changing an order.",
-      "type": "conduct", "weight": 15, "pass_score": 4, "mandatory": true,
+      "type": "conduct",
+      "weight": 15,
+      "pass_score": 4,
+      "mandatory": true,
       "rule": "Before discussing, changing or cancelling an order, confirm the order number AND the registered email or phone.",
-      "anchors": {"search_hints": ["identity verification before discussing an order"]}
+      "source": "Call and Chat Handling Standards > Identity verification"
+    },
+    {
+      "key": "recording_disclosure",
+      "name": "Recording disclosure",
+      "description": "On phone calls the agent tells the customer the call may be recorded.",
+      "type": "conduct",
+      "weight": 5,
+      "pass_score": 4,
+      "mandatory": false,
+      "channels": [
+        "phone"
+      ],
+      "rule": "Early in every phone call, say the call may be recorded for quality and training purposes.",
+      "source": "Call and Chat Handling Standards > Opening"
     },
     {
       "key": "communication_quality",
       "name": "Communication quality",
       "description": "Correct opening (company + agent name, recording notice on calls), empathy, clear language and a proper closing.",
-      "type": "conduct", "weight": 15, "pass_score": 3, "mandatory": false,
+      "type": "conduct",
+      "weight": 10,
+      "pass_score": 3,
+      "mandatory": false,
       "rule": "Opening: greet, say 'Acme Retail' and first name; phone calls need the recording notice. Closing: summarise, give next step with timeline, ask if anything else is needed.",
-      "anchors": {"search_hints": ["opening greeting recording notice", "closing summary next steps"]}
+      "source": "Call and Chat Handling Standards > Opening, Closing"
     },
     {
       "key": "problem_resolution",
       "name": "Problem resolution",
       "description": "The customer's issue is resolved, or a correct next step with an owner and timeline is given.",
-      "type": "content", "weight": 15, "pass_score": 3, "mandatory": false,
-      "anchors": {"search_hints": []}
+      "type": "content",
+      "weight": 15,
+      "pass_score": 3,
+      "mandatory": false
     }
   ]
 }

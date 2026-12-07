@@ -107,13 +107,19 @@ class RetrievedChunk:
 
 def retrieve(db: Session, store: VectorStore, embedder: Embedder, *, org_id: uuid.UUID, query: str, k: int = 5,
              doc_types: list[str] | None = None) -> list[RetrievedChunk]:
+    return retrieve_with_vector(db, store, org_id=org_id, query=query, vector=embedder.embed_query(query), k=k,
+                                doc_types=doc_types)
+
+
+def retrieve_with_vector(db: Session, store: VectorStore, *, org_id: uuid.UUID, query: str, vector: list[float],
+                         k: int = 5, doc_types: list[str] | None = None) -> list[RetrievedChunk]:
     """Hybrid search: dense (meaning) + sparse (exact terms), fused with Reciprocal Rank Fusion.
 
     Fusion is done here rather than inside Qdrant so each result keeps its raw cosine
     score, which the evaluator uses to decide whether evidence is strong enough.
     """
     candidates = max(k * 4, 20)
-    dense = store.search_dense(org_id, embedder.embed_query(query), candidates, doc_types)
+    dense = store.search_dense(org_id, vector, candidates, doc_types)
     sparse = store.search_sparse(org_id, sparse_vector(query), candidates, doc_types)
 
     fused: dict[uuid.UUID, float] = {}

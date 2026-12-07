@@ -23,8 +23,19 @@ class Settings(BaseSettings):
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
-    ai_request_timeout_s: float = 30.0
+    eval_model_strong: str = "gemini-3.8-flash"      # used by the seeded "production" config
+    eval_model_cheap: str = "gemini-3.1-flash-lite"  # used by the seeded "cheap candidate" config
+    ai_request_timeout_s: float = 30.0        # embeddings (fast)
     ai_max_retries: int = 4
+    ai_generation_timeout_s: float = 120.0    # evaluation calls: long prompt + JSON + thinking
+    ai_generation_max_retries: int = 1        # in-call retries; the job layer retries the whole job too
+    eval_thinking_level: str = "low"          # minimal | low | medium | high (Gemini 3 thinking models)
+
+    # --- Background jobs ---
+    redis_url: str = "redis://localhost:6379/0"
+    job_max_attempts: int = 3
+    job_stale_after_s: int = 600      # running job with no heartbeat for this long = worker died
+                                      # (must exceed the longest possible model call incl. retries)
 
     # --- Vector store ---
     qdrant_url: str = "http://localhost:6333"

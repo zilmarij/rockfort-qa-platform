@@ -30,7 +30,6 @@ def list_sets(ctx: RequestContext = Depends(require(Perm.CRITERIA_READ)), db: Se
 def create_set(body: CriteriaSetCreate, ctx: RequestContext = Depends(require(Perm.CRITERIA_MANAGE)),
                db: Session = Depends(get_db)):
     content = _content(body)
-    vs.validate_pins(db, org_scope(ctx), content["criteria"])
     parent = vs.create(db, K, org_id=org_scope(ctx), actor_id=ctx.user.id, name=body.name,
                        description=body.description, content=content, change_note=body.change_note)
     return vs.summary(parent, CriteriaSetDetail)
@@ -55,7 +54,6 @@ def update_version(set_id: uuid.UUID, version_id: uuid.UUID, body: CriteriaVersi
                    ctx: RequestContext = Depends(require(Perm.CRITERIA_MANAGE)), db: Session = Depends(get_db)):
     version = vs.get_version_or_404(db, K, set_id, version_id, org_scope(ctx))
     content = _content(body)
-    vs.validate_pins(db, org_scope(ctx), content["criteria"])
     return vs.update_draft(db, K, version, content=content, change_note=body.change_note)
 
 

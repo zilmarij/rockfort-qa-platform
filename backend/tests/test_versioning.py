@@ -18,7 +18,7 @@ CRITERIA = {
         criterion("accuracy"),
         criterion("identity_verification", type="conduct", weight=15, pass_score=4, mandatory=True,
                   rule="Confirm order number and registered email before discussing the order.",
-                  anchors={"search_hints": ["verify customer identity"]}),
+                  source="Handling Standards > Identity verification"),
     ],
 }
 PROMPT = {"name": "Default evaluator", "system_prompt": DEFAULT_SYSTEM_PROMPT, "user_template": DEFAULT_USER_TEMPLATE}
@@ -42,6 +42,7 @@ def test_criteria_draft_publish_new_version_flow(client, qm):
     v1 = _v(s, 1)
     assert v1["status"] == "draft" and s["has_draft"] and s["latest_published_version"] is None
     assert v1["criteria"][0]["channels"] == ["chat", "email", "phone"]  # default: all channels
+    assert v1["criteria"][1]["source"] == "Handling Standards > Identity verification"
 
     base = f"/api/criteria-sets/{s['id']}/versions"
     edited = {**CRITERIA, "pass_threshold": 75}
@@ -74,15 +75,6 @@ def test_criteria_draft_publish_new_version_flow(client, qm):
 def test_criteria_validation(client, qm, bad, fragment):
     r = client.post("/api/criteria-sets", headers=qm, json=bad)
     assert r.status_code == 422 and fragment in r.text
-
-
-def test_cannot_pin_another_orgs_document(client, data, auth, qm):
-    qm_b = auth(data["users"][("b", Role.QUALITY_MANAGER)])
-    doc = client.post("/api/knowledge/documents", headers=qm_b, data={"doc_type": "policy"},
-                      files={"file": ("b.md", b"# Globex rules\n\nAgents must verify the account PIN first.")}).json()
-    pinned = {**CRITERIA, "criteria": [criterion(anchors={"pinned_sections": [{"document_id": doc["id"]}]})]}
-    r = client.post("/api/criteria-sets", headers=qm, json=pinned)
-    assert r.status_code == 422 and "not found in this organization" in r.text
 
 
 # ------------------------------------------------------------------ prompts lifecycle

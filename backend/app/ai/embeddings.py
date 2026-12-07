@@ -11,7 +11,7 @@ import re
 from functools import lru_cache
 from typing import Protocol
 
-from app.ai.retry import RETRYABLE_STATUS, AIProviderError, with_retries
+from app.ai.retry import RETRYABLE_STATUS, AIProviderError, is_daily_quota, with_retries
 from app.core.config import get_settings
 
 
@@ -22,6 +22,8 @@ class Embedder(Protocol):
     def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
     def embed_query(self, text: str) -> list[float]: ...
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]: ...
 
 
 def _l2(v: list[float]) -> list[float]:
@@ -54,6 +56,9 @@ class GeminiEmbedder:
                     config=self._types.EmbedContentConfig(task_type=task, output_dimensionality=self.dim),
                 )
             except errors.APIError as e:
+                if is_daily_quota(e.code, str(e.message)):
+                    raise AIProviderError(f"Gemini embedding daily quota exhausted: {e.message}", retryable=False,
+                                          status=e.code, kind="quota_exhausted") from e
                 raise AIProviderError(f"Gemini embedding error {e.code}: {e.message}",
                                       retryable=e.code in RETRYABLE_STATUS, status=e.code) from e
             except Exception as e:  # network errors, timeouts
@@ -71,6 +76,13 @@ class GeminiEmbedder:
 
     def embed_query(self, text: str) -> list[float]:
         return self._embed([text], "RETRIEVAL_QUERY")[0]
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        """Many queries in one request (an evaluation sends all its exchange queries together)."""
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.BATCH):
+            out.extend(self._embed(texts[i:i + self.BATCH], "RETRIEVAL_QUERY"))
+        return out
 
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -97,6 +109,9 @@ class LocalHashEmbedder:
 
     def embed_query(self, text: str) -> list[float]:
         return self._vec(text)
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        return [self._vec(t) for t in texts]
 
 
 @lru_cache

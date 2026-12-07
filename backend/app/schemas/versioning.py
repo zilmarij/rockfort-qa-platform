@@ -16,24 +16,6 @@ class CriterionType(str, Enum):
     CONDUCT = "conduct"   # what the agent did or failed to do: greeting, verification, closing...
 
 
-class PinnedSection(BaseModel):
-    """Evidence that always accompanies this criterion (see "criteria anchors" in the README)."""
-    document_id: uuid.UUID
-    section: str | None = Field(default=None, max_length=500,
-                                description="Heading path prefix, e.g. 'Refund Policy > Identity verification'. "
-                                            "Omit to pin the whole document.")
-
-
-class Anchors(BaseModel):
-    pinned_sections: list[PinnedSection] = Field(default_factory=list, max_length=5)
-    search_hints: list[str] = Field(default_factory=list, max_length=5)
-
-    @field_validator("search_hints")
-    @classmethod
-    def _hints(cls, v):
-        return [h.strip()[:300] for h in v if h.strip()]
-
-
 class CriterionDef(BaseModel):
     key: str = Field(min_length=2, max_length=50, pattern=r"^[a-z][a-z0-9_]*$")
     name: str = Field(min_length=2, max_length=120)
@@ -45,8 +27,11 @@ class CriterionDef(BaseModel):
     channels: list[Channel] = Field(default_factory=lambda: list(Channel),
                                     description="Channels this criterion applies to")
     rule: str | None = Field(default=None, max_length=2000,
-                             description="Concrete requirement rendered into the prompt (e.g. conduct steps)")
-    anchors: Anchors = Field(default_factory=Anchors)
+                             description="Concrete requirement rendered into the prompt. This is how missing steps "
+                                         "(no verification, no closing) are caught.")
+    source: str | None = Field(default=None, max_length=300,
+                               description="Where the rule comes from, shown with findings, e.g. "
+                                           "'Handling Standards > Identity verification'. Display only.")
 
     @field_validator("channels")
     @classmethod
