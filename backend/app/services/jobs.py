@@ -59,6 +59,7 @@ def create_jobs(db: Session, *, org_id: uuid.UUID, config: EvaluationConfig, con
             continue
         job = EvaluationJob(org_id=org_id, conversation_id=cid, config_id=config.id, purpose=purpose,
                             idempotency_key=key, requested_by=requested_by, batch_id=batch.id if batch else None,
+                            scope_id=scope,
                             max_attempts=get_settings().job_max_attempts)
         try:
             with db.begin_nested():   # the unique index is the final guard against a race
@@ -131,12 +132,21 @@ def run_job(db: Session, job_id: uuid.UUID, *, store: VectorStore, embedder: Emb
             return JobOutcome("retry", retry_in_s=delay)
         job.status, job.finished_at = JobStatus.FAILED, utcnow()
         db.commit()
+        _after_finish(db, job)
         return JobOutcome("failed")
 
     job.status, job.finished_at, job.evaluation_id = JobStatus.SUCCEEDED, utcnow(), evaluation.id
     job.last_error = None
     db.commit()
+    _after_finish(db, job)
     return JobOutcome("succeeded", evaluation_id=evaluation.id)
+
+
+def _after_finish(db: Session, job: EvaluationJob) -> None:
+    """When the last job of a regression run finishes, compute its metrics and gate result."""
+    if job.purpose == Purpose.REGRESSION and job.scope_id:
+        from app.services.regression import maybe_finalize
+        maybe_finalize(db, job.scope_id)
 
 
 def cancel_job(db: Session, job: EvaluationJob, actor_id: uuid.UUID) -> EvaluationJob:

@@ -94,6 +94,8 @@ class EvaluationJob(IdMixin, TenantMixin, Base):
     batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("evaluation_batches.id", ondelete="SET NULL"),
                                                        index=True)
     purpose: Mapped[Purpose] = mapped_column(_enum(Purpose), default=Purpose.PRODUCTION)
+    # playground run id / regression run id this job belongs to (null for production)
+    scope_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     idempotency_key: Mapped[str] = mapped_column(String(200))
     status: Mapped[JobStatus] = mapped_column(_enum(JobStatus), default=JobStatus.QUEUED, index=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)

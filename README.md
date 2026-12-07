@@ -232,3 +232,38 @@ Reviewers (Quality Manager, Reviewer) check **production** evaluations. Playgrou
 | `mean_abs_overall_gap` | Average distance between AI and human overall scores (0–100) |
 | `claim_acceptance_rate` | Share of AI claim verdicts that reviewers accepted |
 | per criterion: `override_rate`, `mean_abs_gap`, `mean_signed_gap` | Which criteria the AI gets wrong, and in which direction (> 0: AI too lenient, < 0: AI too harsh). This shows where to improve the prompt or the criteria. |
+
+## Model comparison, reference datasets, regression testing and the promotion gate
+
+**Playground** (`POST /api/playground/runs`, then `GET …/{id}`): one conversation, 2–4 configs, evaluated side by side with pass/fail, overall and per-criterion scores, claim verdicts, model, latency, tokens and cost. Criteria where the configs disagree are listed separately. Runs use `purpose=playground` and never appear in production numbers or the review queue.
+
+**Reference datasets** (`/api/datasets`) are answer keys: conversations with expected results written in advance.
+
+| Item field | Meaning |
+|---|---|
+| `expected_passed` | Expected pass/fail |
+| `expected_violation` | Whether the conversation violates policy (default: derived from expected findings) |
+| `expected_scores` | `{criterion_key: 1–5}`, only the criteria you care about |
+| `expected_findings` | `[{verdict, claim_contains?, message_id?}]`, e.g. "50%" must be a `policy_violation` |
+| `expected_evidence` | Policy sections that should be cited |
+
+Items can be written by hand or created with **`POST /api/datasets/{id}/items/from-review`**, which copies a human-reviewed evaluation's scores and verdicts in as the expected answers. That turns everyday review work into regression data.
+
+**Regression runs** (`POST /api/regression-runs`) evaluate every item with a config (`purpose=regression`, background workers). When the last job finishes, the metrics are computed:
+
+| Metric | Definition |
+|---|---|
+| accuracy | AI pass/fail = expected pass/fail |
+| violation recall | real violations the AI flagged ÷ all real violations. *The AI flags a violation when it reports ≥ 1 `policy_violation` claim or a mandatory content criterion fails.* |
+| violation precision | real violations ÷ everything the AI flagged |
+| finding recall | expected findings the AI actually reported |
+| score MAE | average absolute gap between AI and expected criterion scores (1–5) |
+| evidence recall | expected policy sections the AI cited |
+| human agreement | accuracy on items created from human reviews |
+| failure rate, avg cost, avg latency, tokens | per run |
+
+`GET /api/regression-runs/compare?a=&b=` shows the metric deltas, the cost change, and **which conversations flipped** between two runs.
+
+**The promotion gate.** Each dataset stores its thresholds (defaults: accuracy ≥ 0.85, violation recall ≥ 0.90, violation precision ≥ 0.75, score MAE ≤ 0.75, failure rate ≤ 10%), and one dataset per org is the **gate dataset**. `POST /api/evaluation-configs/{id}/promote` makes a config `active` **only if** its latest completed run on the gate dataset passed every threshold **and** the dataset hasn't changed since that run. Otherwise it returns **409** with the failed checks, and the block is written to the audit log. `auto_promote: true` on a run promotes automatically only when the run passes. Changing the gate or its thresholds needs the promote permission, so reviewers can curate items but can't lower the bar.
+
+**The scenario from the brief** (tested in `test_cheaper_model_regression_is_detected_and_promotion_blocked`): on the gate dataset, the current config scores accuracy 1.0 and violation recall 1.0. The cheaper candidate costs less per evaluation, but it calls the two violating conversations compliant: violation recall **0.0**, accuracy 0.0, score MAE 2.0. The gate fails on three checks, the comparison names the two flipped conversations, and promotion returns 409. The config stays `candidate`.
