@@ -100,3 +100,28 @@ Behaviour:
 - **Deduplication**: a SHA-256 fingerprint of channel + speakers + timestamps + text. It does not depend on file format, so the same chat uploaded as JSON and then CSV is skipped. A unique constraint on `(org_id, content_hash)` backs it up.
 - **Agent linking**: `agent_email` is linked only to a **support agent in the same org**. Anything else stays unassigned, with a warning and the raw value kept in `agent_ref`.
 - **Visibility**: Support Agents list and open only conversations assigned to them. Anything else returns 404.
+
+## Knowledge base and retrieval (RAG)
+
+Endpoints under `/api/knowledge`: upload (`.pdf`, `.docx`, `.md`, `.txt`), list, detail with chunks,
+soft delete, re-index, and `POST /search`, which uses exactly the same retrieval as the evaluator.
+Sample policies: `backend/sample_data/knowledge/acme-retail/`.
+
+```
+upload → extract text → heading-aware chunks → embed (Gemini) → Qdrant (dense + sparse, org_id payload)
+                              │
+                              └→ Postgres: document + chunks (source of truth)
+
+query → dense search ┐
+      → keyword search┴→ RRF fusion → re-check every hit in Postgres (same org, active, ready) → results
+```
+
+- **Extraction**: PDF (pypdf), DOCX (python-docx; headings become Markdown headings), MD/TXT. Image-only PDFs are rejected with a clear message.
+- **Chunking** (`app/rag/chunking.py`): split on headings, then pack paragraphs up to 1,200 chars, with about 150 chars of sentence-aligned overlap. Each chunk keeps its heading path, and is embedded as `"<title> > <section>\n<text>"`, so a chunk saying "within 30 days" still carries what the 30 days apply to.
+- **Embeddings**: `gemini-embedding-001` at 768 dimensions, with `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` task types. Requests are batched, with retries on 429/5xx/timeouts (exponential backoff + jitter) and none on permanent errors. `EMBEDDING_PROVIDER=local` switches to a deterministic offline embedder, used by the tests.
+- **Hybrid search**: dense vectors find meaning ("money back" ≈ "refund"). Sparse keyword vectors, with IDF applied by Qdrant, find exact terms ("30 days", order IDs). The two ranked lists are merged with Reciprocal Rank Fusion **in application code**, so each result keeps its raw cosine score. The evaluator uses that score to judge whether evidence is strong enough.
+- **Tenant isolation**: (1) `VectorStore.search_*` requires `org_id` and always filters on it. The payload index uses `is_tenant=True`. (2) Every hit is then re-loaded from Postgres with the caller's `org_id`, so even a wrong payload in Qdrant cannot leak another org's text. There is a test that plants exactly that.
+- **Postgres is the source of truth.** The Qdrant point id is the chunk id, so re-indexing is an idempotent upsert, and the vector index can be rebuilt from Postgres at any time. Each embedding model gets its own collection, so vectors from different models are never mixed.
+- **Failure handling**: if embedding fails (quota, outage), the document is still saved with `status=failed` and the error, and `POST /documents/{id}/reindex` retries without re-uploading.
+- **Soft delete**: a removed document leaves search but keeps its chunks, so citations in past evaluations still resolve. Re-uploading the same file restores it.
+

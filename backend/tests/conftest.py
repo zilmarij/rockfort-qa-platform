@@ -9,12 +9,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from qdrant_client import QdrantClient
+
+from app.ai.embeddings import LocalHashEmbedder, get_embedder
 from app.core.permissions import Role
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Organization, User
+from app.rag.vector_store import VectorStore, get_vector_store
 
 PASSWORD = "Password123!"
 ORG_ROLES = [Role.ORG_ADMIN, Role.QUALITY_MANAGER, Role.REVIEWER, Role.SUPPORT_AGENT]
@@ -53,10 +57,25 @@ def data(db_session):
 
 
 @pytest.fixture()
-def client(db_session):
+def embedder():
+    return LocalHashEmbedder()
+
+
+@pytest.fixture()
+def store(embedder):
+    """In-memory Qdrant: same client API and filtering as the server, no Docker needed."""
+    return VectorStore(QdrantClient(":memory:"), "test_chunks", embedder.dim)
+
+
+@pytest.fixture()
+def client(db_session, store, embedder):
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_session
-    with TestClient(app) as c:
+    app.dependency_overrides[get_vector_store] = lambda: store
+    app.dependency_overrides[get_embedder] = lambda: embedder
+    client_app = app
+    with TestClient(client_app) as c:
+        c.app_ref = client_app  # lets tests swap a dependency (e.g. a failing embedder)
         yield c
 
 
