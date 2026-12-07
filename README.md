@@ -9,7 +9,7 @@ regression tests on reference datasets.
 
 ## Stack
 
-FastAPI · SQLAlchemy 2 + Alembic · PostgreSQL · Qdrant · Redis · React + Vite + TypeScript · Gemini (plus a deterministic mock provider)
+FastAPI · SQLAlchemy 2 + Alembic · PostgreSQL · Qdrant · Redis + arq · React 19 + Vite + TypeScript + Tailwind + TanStack Query · Gemini (plus a deterministic mock provider)
 
 ## Run locally
 
@@ -17,13 +17,15 @@ Requires only Docker. From the project root:
 
 ```bash
 cp .env.example .env            # Windows: copy .env.example .env
-docker compose up -d --build    # starts Postgres, Qdrant, Redis, API; runs DB migrations automatically
+docker compose up -d --build    # Postgres, Qdrant, Redis, API, worker, web; runs DB migrations automatically
 docker compose exec api python -m app.seed   # demo data (idempotent, safe to re-run; ~2 min)
 ```
 
+Open **http://localhost:5173** and sign in with a test login below (API docs: http://localhost:8000/docs).
+
 Check it is running:
 
-- `docker compose ps` shows 4 services up (`docker compose logs api` if the API is not).
+- `docker compose ps` shows 6 services up (`docker compose logs api` / `worker` / `web` if something is not).
 - Open http://localhost:8000/docs, call `POST /api/auth/login` with a test login below,
   click **Authorize**, paste the `access_token`, then try `GET /api/auth/me`.
 
@@ -336,3 +338,24 @@ The view depends on the role:
 | `review-disagreement` | AI-vs-human agreement (overall and per criterion, including whether the AI is too lenient or too harsh) |
 | `costs` | Spend per day and per model, including failed attempts |
 | `model-performance` | Per config: volume, score, pass rate, latency, cost, human agreement, latest regression metrics and gate result |
+
+
+## Frontend
+
+React + TypeScript (`frontend/`), served by Vite on port 5173. The browser calls `/api/...` on the same origin, and Vite forwards it to FastAPI, so there's no CORS and no API URL to configure. The UI is called **QA Lens**: an invented name with a neutral design.
+
+| Screen | What you can do |
+|---|---|
+| Dashboard | Every KPI from the brief, the quality trend, top compliance issues, most-breached policies. Agents get a personal view. |
+| Conversations | Filter and search, import JSON/CSV/TXT (with the import report), open a transcript, evaluate with any config, follow the job live |
+| Evaluation detail | Transcript with `M#` labels, criterion scores with explanations, **fact verification** with verdicts. Click a `C#` citation to see the exact policy text the model was given (source verification). Also: guardrail corrections, an injection warning, the execution trace, and the AI vs human result side by side. |
+| Review queue / review form | Riskiest first. Approve, correct (score overrides with reasons, claim verdicts), or reject. Add a reviewed evaluation to a reference dataset. |
+| Playground | One conversation, 2–4 configs side by side: scores (differences highlighted), verdicts, latency, tokens, cost |
+| Regression & gate | Run a config on a dataset, see the metrics and gate checks per item, compare two runs (flipped conversations), edit thresholds, choose the gate dataset, **Promote** (blocked configs show the failed checks) |
+| Criteria / Prompts | Full editing: drafts, publish (frozen afterwards), new versions, version history. Prompts have **Test**: run a draft on a real conversation and see the result and the exact prompt sent, without saving anything. |
+| Knowledge base | Upload/remove documents, retry failed indexing, try retrieval with cosine/keyword scores |
+| Configs, Analytics, Executions | Create configs, the six reports with filters, stage-by-stage traces of every evaluation attempt |
+
+Navigation depends on permissions: each role only sees what the API would allow anyway. A super admin picks an organization in the sidebar, and every such access is audited.
+
+Local development without Docker: `cd frontend && npm install && npm run dev`, with the API on port 8000.

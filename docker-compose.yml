@@ -61,6 +61,18 @@ services:
       redis:
         condition: service_started
 
+  # React frontend (Vite dev server). The browser calls /api on this origin; Vite forwards it to the api service.
+  web:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src     # live reload while editing
+    depends_on:
+      - api
+
 volumes:
   pgdata:
   qdrantdata:

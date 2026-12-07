@@ -158,3 +158,33 @@ def test_other_org_cannot_see_or_edit(client, data, auth, qm):
     assert client.get(f"/api/criteria-sets/{c['id']}", headers=qm_b).status_code == 404
     assert client.put(f"/api/criteria-sets/{c['id']}/versions/{_v(c, 1)['id']}", headers=qm_b,
                       json=CRITERIA).status_code == 404
+
+
+def test_prompt_draft_can_be_tested_without_saving(client, data, auth):
+    from app.models import Evaluation
+    from tests.test_evaluations_api import SAMPLES
+    import json as _json
+    qm = auth(data["users"][("a", Role.QUALITY_MANAGER)])
+    client.post("/api/conversations/import", headers=qm,
+                files={"file": ("c.json", (SAMPLES / "conversations" / "acme_chats.json").read_bytes())})
+    conv_id = client.get("/api/conversations", headers=qm).json()["items"][0]["id"]
+    crit = client.post("/api/criteria-sets", headers=qm,
+                       json=_json.loads((SAMPLES / "criteria" / "retail_qa.json").read_text())).json()
+    client.post(f"/api/criteria-sets/{crit['id']}/versions/{_v(crit, 1)['id']}/publish", headers=qm)
+    t = client.post("/api/prompts", headers=qm, json=PROMPT).json()
+    client.post(f"/api/prompts/{t['id']}/versions/{_v(t, 1)['id']}/publish", headers=qm)
+    cfg = client.post("/api/evaluation-configs", headers=qm, json={
+        "name": "Strict", "provider": "mock", "model": "mock-strict", "prompt_version_id": _v(t, 1)["id"],
+        "criteria_version_id": _v(crit, 1)["id"]}).json()
+    draft = client.post(f"/api/prompts/{t['id']}/versions", headers=qm, json={}).json()
+    client.put(f"/api/prompts/{t['id']}/versions/{draft['id']}", headers=qm,
+               json={**PROMPT, "system_prompt": DEFAULT_SYSTEM_PROMPT + "\nDRAFT MARKER"})
+    r = client.post(f"/api/prompts/{t['id']}/versions/{draft['id']}/test", headers=qm,
+                    json={"conversation_id": conv_id, "config_id": cfg["id"]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "DRAFT MARKER" in body["rendered_system"] and "<transcript>" in body["rendered_user"]
+    assert body["criterion_results"] and "overall_score" in body
+    from sqlalchemy import select as _select
+    assert client.get("/api/evaluations?purpose=playground", headers=qm).json()["total"] == 0
+    assert client.get("/api/evaluations", headers=qm).json()["total"] == 0

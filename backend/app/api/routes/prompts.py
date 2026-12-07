@@ -1,16 +1,19 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import RequestContext, org_scope, require
+from app.rag.vector_store import VectorStore, get_vector_store
 from app.core.permissions import Perm
 from app.db.session import get_db
-from app.models import PromptTemplate
+from app.models import AuditLog, EvaluationConfig, PromptTemplate
 from app.schemas.versioning import (NewVersionRequest, PromptTemplateCreate, PromptTemplateDetail, PromptTemplateOut,
                                     PromptVersionOut, PromptVersionUpdate)
 from app.services import versioning as vs
-from app.services.tenancy import scoped_select
+from app.services.tenancy import get_scoped_or_404, scoped_select
 
 router = APIRouter(prefix="/api/prompts", tags=["prompt management"])
 K = vs.PROMPTS
@@ -69,3 +72,30 @@ def delete_version(template_id: uuid.UUID, version_id: uuid.UUID,
     parent = vs.get_parent_or_404(db, K, template_id, org_scope(ctx))
     vs.delete_draft(db, K, parent, vs.get_version_or_404(db, K, template_id, version_id, org_scope(ctx)))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class PromptTestRequest(BaseModel):
+    conversation_id: uuid.UUID
+    config_id: uuid.UUID
+
+
+@router.post("/{template_id}/versions/{version_id}/test")
+def test_version(template_id: uuid.UUID, version_id: uuid.UUID, body: PromptTestRequest,
+                 ctx: RequestContext = Depends(require(Perm.PROMPT_READ, Perm.PLAYGROUND_USE)),
+                 db: Session = Depends(get_db), store: VectorStore = Depends(get_vector_store),
+                 embedder: Embedder = Depends(get_embedder)):
+    """Try a prompt version (drafts too) on one conversation with a config's model and criteria.
+    Returns the result and the exact rendered prompt. Nothing is stored as an evaluation."""
+    from app.evaluation.dry_run import test_prompt
+    org_id = org_scope(ctx)
+    version = vs.get_version_or_404(db, K, template_id, version_id, org_id)
+    cfg = get_scoped_or_404(db, EvaluationConfig, body.config_id, org_id)
+    try:
+        result = test_prompt(db, store, embedder, org_id=org_id, prompt=version, conversation_id=body.conversation_id,
+                             config=cfg)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    db.add(AuditLog(actor_user_id=ctx.user.id, org_id=org_id, action="prompt.test",
+                    detail={"version_id": str(version_id), "config_id": str(cfg.id), "model": cfg.model}))
+    db.commit()
+    return result
