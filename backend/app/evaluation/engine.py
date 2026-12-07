@@ -30,7 +30,7 @@ from app.rag.vector_store import VectorStore
 
 DEFAULT_SETTINGS = {"max_evidence_chunks": 12, "per_query_k": 3, "query_mode": "exchange", "temperature": 0.0}
 # Cosine floors differ by embedding space; set per config after calibrating on real data.
-DEFAULT_COSINE_FLOOR = {"gemini": 0.55, "local": 0.12}
+DEFAULT_COSINE_FLOOR = {"gemini": 0.5, "local": 0.12}  # gemini: measured, on-topic policy text scores 0.58-0.73
 
 
 class EvaluationFailed(Exception):

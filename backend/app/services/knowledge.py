@@ -68,7 +68,10 @@ def ingest_document(db: Session, store: VectorStore, embedder: Embedder, *, org_
     if existing is not None:
         if existing.is_active:
             raise DuplicateDocumentError(existing)
-        existing.is_active = True  # re-uploading a removed document restores it
+        existing.is_active = True  # re-uploading a removed document restores it...
+        existing.doc_type = doc_type  # ...with the title / type given now
+        if title:
+            existing.title = title.strip()[:300]
         db.add(AuditLog(actor_user_id=uploaded_by, org_id=org_id, action="kb.document.restore",
                         detail={"document_id": str(existing.id)}))
         return index_document(db, store, embedder, existing)

@@ -123,7 +123,7 @@ query → dense search ┐
 - **Tenant isolation**: (1) `VectorStore.search_*` requires `org_id` and always filters on it. The payload index uses `is_tenant=True`. (2) Every hit is then re-loaded from Postgres with the caller's `org_id`, so even a wrong payload in Qdrant cannot leak another org's text. There is a test that plants exactly that.
 - **Postgres is the source of truth.** The Qdrant point id is the chunk id, so re-indexing is an idempotent upsert, and the vector index can be rebuilt from Postgres at any time. Each embedding model gets its own collection, so vectors from different models are never mixed.
 - **Failure handling**: if embedding fails (quota, outage), the document is still saved with `status=failed` and the error, and `POST /documents/{id}/reindex` retries without re-uploading.
-- **Soft delete**: a removed document leaves search but keeps its chunks, so citations in past evaluations still resolve. Re-uploading the same file restores it.
+- **Soft delete**: a removed document leaves search but keeps its chunks, so citations in past evaluations still resolve. Re-uploading the same file restores it, with the newly given title and type.
 
 ## Evaluation criteria and prompt versioning
 

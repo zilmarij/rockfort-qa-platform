@@ -95,6 +95,13 @@ class VectorStore:
         self.client.delete(self.collection, points_selector=qm.FilterSelector(
             filter=self._org_filter(org_id, document_ids=[document_id])), wait=True)
 
+    def set_doc_type(self, org_id: uuid.UUID, document_id: uuid.UUID, doc_type: str) -> None:
+        """Update the doc_type payload of all chunks of one document (no re-embedding needed)."""
+        if not self._searchable():
+            return
+        self.client.set_payload(self.collection, payload={"doc_type": doc_type}, wait=True,
+                                points=qm.FilterSelector(filter=self._org_filter(org_id, document_ids=[document_id])))
+
     def search_dense(self, org_id: uuid.UUID, vector: list[float], limit: int,
                      doc_types: list[str] | None = None) -> list[Hit]:
         if not self._searchable():
