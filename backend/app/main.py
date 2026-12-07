@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, conversations, knowledge, organizations, users
+from app.api.routes import auth, conversations, criteria, knowledge, organizations, prompts, users
 from app.core.config import get_settings
 
 
@@ -20,6 +20,8 @@ def create_app() -> FastAPI:
     app.include_router(users.router)
     app.include_router(conversations.router)
     app.include_router(knowledge.router)
+    app.include_router(criteria.router)
+    app.include_router(prompts.router)
 
     @app.get("/api/health", tags=["health"])
     def health() -> dict:

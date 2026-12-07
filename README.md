@@ -125,3 +125,27 @@ query → dense search ┐
 - **Failure handling**: if embedding fails (quota, outage), the document is still saved with `status=failed` and the error, and `POST /documents/{id}/reindex` retries without re-uploading.
 - **Soft delete**: a removed document leaves search but keeps its chunks, so citations in past evaluations still resolve. Re-uploading the same file restores it.
 
+## Evaluation criteria and prompt versioning
+
+Endpoints: `/api/criteria-sets` and `/api/prompts`. Same lifecycle for both:
+
+```
+create  → v1 (draft) ──edit──▶ publish → v1 (published, frozen)
+new version → v2 (draft, copied from v1 or any chosen version) ──edit──▶ publish → v2
+```
+
+- **Published versions are immutable.** The API returns 409 on edit or delete. An ORM `before_flush` guard also blocks any other code path (a script, a future endpoint) from changing or deleting a published version. Both are tested.
+- **One draft at a time** per criteria set or prompt. A new version always starts as a copy and has a change note, so the history reads as a list of deliberate changes.
+- Evaluations (next step) record the exact criteria version id, prompt version id and model id they used, so any historical score can be reproduced and explained.
+
+**A criterion** (`sample_data/criteria/retail_qa.json` is a complete set you can paste into `POST /api/criteria-sets`):
+
+| Field | Purpose |
+|---|---|
+| `type` | `content`: what the agent *stated* (checked against documents). `conduct`: what the agent *did or skipped* (greeting, verification, closing). |
+| `weight`, `pass_score` (1–5), `mandatory` | Used by **deterministic** scoring in code. Failing a mandatory criterion fails the conversation whatever the weighted score. |
+| `channels` | Limits a criterion to phone/chat/email (e.g. the recording notice is phone only). |
+| `rule` | The concrete requirement, rendered into the prompt. This is how **missing** steps are caught: the model knows what should have happened even if the transcript never mentions it. |
+| `anchors` | Evidence that always accompanies the criterion: `pinned_sections` (document + heading path, must belong to the same org) or fixed `search_hints`. A skipped step can't be found by searching with what the agent said, so the criterion brings its own evidence. |
+
+**Prompts** must contain `{{criteria}}`, `{{evidence}}` and `{{transcript}}`. Unknown placeholders are rejected, and `{{transcript}}` is **not allowed in the system prompt**, so untrusted conversation text never sits in the instruction role. The default prompt (`app/evaluation/default_prompts.py`) treats the transcript as data, reports injection attempts instead of following them, requires `M#`/`C#` citations, and leaves the overall score to code.
