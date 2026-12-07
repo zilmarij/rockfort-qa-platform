@@ -209,6 +209,10 @@ def get_evaluation(evaluation_id: uuid.UUID, ctx: RequestContext = Depends(can_v
                                             Message.org_id == ev.org_id).order_by(Message.seq))
     out.messages = [{"id": f"M{m.seq}", "role": m.speaker_role.value, "name": m.speaker_name,
                      "timestamp": m.timestamp, "text": m.text} for m in msgs]
+    from app.schemas.review import ReviewOut
+    from app.services.reviews import current_review
+    rev = current_review(db, ev.id)
+    out.current_review = ReviewOut.model_validate(rev).model_dump(mode="json") if rev else None
     return out
 
 

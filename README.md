@@ -209,3 +209,26 @@ Guardrails, each logged in `adjustments`:
 - `/api/executions`.
 
 Support agents only see evaluations of their own conversations, and only after a human has reviewed them.
+
+## Human review
+
+Reviewers (Quality Manager, Reviewer) check **production** evaluations. Playground and regression runs are not reviewed: playground runs are experiments, and regression runs are checked automatically against human-written expected answers.
+
+- **`GET /api/reviews/queue`**: pending evaluations, riskiest first (possible prompt injection → flagged → failed → most violations), with the reason each item is in the queue.
+- **`POST /api/evaluations/{id}/review`** with one of three decisions:
+  - **approved**: the AI was right. No changes allowed.
+  - **corrected**: at least one criterion score override (a **reason is required**) and/or a rejected claim verdict (with the correct verdict or a note).
+  - **rejected**: the evaluation is unusable (feedback required). It's excluded from agreement metrics, and support agents never see it.
+- **The AI result is never modified.** The review stores the human result **re-calculated by the same deterministic scoring code** (`rescore`), so AI and human results can always be compared side by side (`current_review` in the evaluation detail).
+- **History is kept:** a later review replaces the current one but doesn't delete it (`GET /api/evaluations/{id}/reviews`).
+- **Support agents** see their evaluation only once it's approved or corrected, together with the human result.
+
+**`GET /api/reviews/agreement`** (filter by config, model, dates) measures how well the AI agrees with humans. These are the dashboard's "AI accuracy" metrics:
+
+| Metric | Meaning |
+|---|---|
+| `pass_fail_agreement` | Share of reviewed evaluations where AI and human reached the same pass/fail verdict |
+| `cohens_kappa` | The same agreement, corrected for chance (1 = perfect, 0 = no better than chance) |
+| `mean_abs_overall_gap` | Average distance between AI and human overall scores (0–100) |
+| `claim_acceptance_rate` | Share of AI claim verdicts that reviewers accepted |
+| per criterion: `override_rate`, `mean_abs_gap`, `mean_signed_gap` | Which criteria the AI gets wrong, and in which direction (> 0: AI too lenient, < 0: AI too harsh). This shows where to improve the prompt or the criteria. |

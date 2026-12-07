@@ -98,3 +98,19 @@ def score(output: EvaluationOutput, *, criteria: list[dict], pass_threshold: flo
     return ScoreResult(overall=overall, passed=overall >= pass_threshold and not mandatory_failed,
                        mandatory_failed=mandatory_failed, criterion_results=results, claims=claims,
                        adjustments=adjustments, needs_review=needs_review, policy_violation_count=violations)
+
+
+def rescore(criterion_results: list[dict], overrides: dict[str, int], pass_threshold: float) -> dict:
+    """Recalculate a result with human scores, using exactly the same rules as for the AI."""
+    results, total_w, weighted = [], 0.0, 0.0
+    for r in criterion_results:
+        s = overrides.get(r["key"], r["score"])
+        norm = normalise(s)
+        results.append({**r, "score": s, "normalised": norm, "passed": s >= r["pass_score"],
+                        "overridden": r["key"] in overrides})
+        total_w += r["weight"]
+        weighted += r["weight"] * norm
+    overall = round(weighted / total_w, 2) if total_w else 0.0
+    mandatory_failed = [r["key"] for r in results if r["mandatory"] and not r["passed"]]
+    return {"overall": overall, "passed": overall >= pass_threshold and not mandatory_failed,
+            "mandatory_failed": mandatory_failed, "criterion_results": results}

@@ -145,6 +145,7 @@ class EvaluationDetail(EvaluationSummary):
     injection_flags: list[dict]
     summary: str | None
     messages: list[dict] = Field(default_factory=list, description="Transcript, so M# citations resolve")
+    current_review: dict | None = Field(default=None, description="Latest human review (AI result stays as is)")
 
 
 class EvaluationPage(BaseModel):
