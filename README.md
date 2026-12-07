@@ -5,7 +5,12 @@ company policy with an LLM, verifies agent claims against a knowledge base,
 routes results through human review, and gates model/prompt changes with
 regression tests on reference datasets.
 
-> Work in progress. This README grows with each step.
+## What it does
+
+1. **Ingest** support conversations (chat, email, phone; JSON/CSV/TXT) and company documents (PDF/DOCX/MD/TXT).
+2. **Evaluate** each conversation with an LLM against a versioned scorecard, using policy text retrieved from the org's own knowledge base. Every agent claim is verified (verified / unsupported / contradicted / policy violation / insufficient evidence) and cites the exact messages and policy passages. **Scores are calculated in code, not by the model.**
+3. **Review:** humans approve, correct or reject AI evaluations. The AI result is kept next to the human one, and their agreement is measured.
+4. **Guard changes:** a new model or prompt must pass regression tests on a reference dataset before it can become the production config. A cheaper model that misses violations is **blocked**.
 
 ## Stack
 
@@ -13,21 +18,24 @@ FastAPI · SQLAlchemy 2 + Alembic · PostgreSQL · Qdrant · Redis + arq · Reac
 
 ## Run locally
 
-Requires only Docker. From the project root:
+Requires only Docker:
 
 ```bash
-cp .env.example .env            # Windows: copy .env.example .env
+git clone <rockfort-qa-platform> && cd <rockfort-qa-platform>
+cp .env.example .env            # Windows: copy .env.example .env  (add GEMINI_API_KEY for live AI; optional)
 docker compose up -d --build    # Postgres, Qdrant, Redis, API, worker, web; runs DB migrations automatically
-docker compose exec api python -m app.seed   # demo data (idempotent, safe to re-run; ~2 min)
+docker compose exec api python -m app.seed                # demo data (idempotent; ~2 min)
+docker compose exec api python -m app.scripts.run_scenarios   # optional: re-run the 20 scenarios → docs/
 ```
+
+Without a Gemini key, set `EMBEDDING_PROVIDER=local` in `.env`: everything runs offline on the mock evaluator and lexical embeddings.
 
 Open **http://localhost:5173** and sign in with a test login below (API docs: http://localhost:8000/docs).
 
 Check it is running:
 
 - `docker compose ps` shows 6 services up (`docker compose logs api` / `worker` / `web` if something is not).
-- Open http://localhost:8000/docs, call `POST /api/auth/login` with a test login below,
-  click **Authorize**, paste the `access_token`, then try `GET /api/auth/me`.
+- In Swagger (http://localhost:8000/docs): `POST /api/auth/login` with a test login below, then **Authorize** with the `access_token`.
 
 Reset all data: `docker compose down -v` (deletes the database volume), then repeat the commands above.
 
@@ -62,6 +70,63 @@ pytest
 | Support Agent | agent1@acme-retail.com |
 
 The same pattern exists for `globex-telecom.com` and `initech-bank.com`.
+
+## Architecture overview
+
+Full diagrams: **[docs/architecture.md](docs/architecture.md)**: data flow, containers, the five layers of tenant isolation, and where each requirement lives in the code.
+
+```mermaid
+flowchart LR
+    I["Ingestion<br/>conversations + policy docs"] --> PG[("Postgres<br/>source of truth")]
+    I --> QD[("Qdrant<br/>hybrid vectors")]
+    PG --> W["Worker: evaluation pipeline<br/>load → queries → retrieve → render<br/>→ LLM (JSON) → validate → score in code"]
+    QD --> W
+    W --> E[("Evaluation + evidence snapshot<br/>+ execution trace")]
+    E --> H["Human review<br/>approve / correct / reject"]
+    H --> A["AI-vs-human agreement"]
+    H -->|add to dataset| D["Reference datasets"]
+    D --> R["Regression run per config<br/>metrics vs expected answers"]
+    R --> G{"Gate thresholds"}
+    G -->|pass| P["Promote → active config"]
+    G -->|fail| B["Blocked (409)"]
+    P --> W
+```
+
+- **Services:** `web` (React/Vite), `api` (FastAPI), `worker` (arq), `postgres`, `qdrant`, `redis`.
+- **One pipeline, three purposes:** `production` (dashboards, reviews), `playground` (side-by-side comparison) and `regression` (dataset runs, gate). They never mix in the numbers.
+
+## Decisions
+
+### What I chose, and why
+
+| Decision | Why |
+|---|---|
+| **A fixed pipeline, not an agent** | Regression testing compares configs on the same data, which only works if every run follows the same steps. A fixed pipeline also keeps cost and latency predictable, and gives prompt injection nothing to steer: the model can only fill a schema. |
+| **The model judges, code scores** | The weighted score, pass marks and the mandatory-criterion rule are plain Python (`scoring.py`), so they're deterministic and unit-tested. Guardrails fix inconsistent output: verified-without-evidence (G1, attaching ids the model named in its explanation), a high compliance score despite a violation (G2), and injection → review (G3). Every correction is logged. |
+| **Retrieval: one query per exchange, all turns** | Embedding a whole transcript blurs everything together. Using every exchange (greetings included) keeps context, and the **cosine floor (0.5)** plus a top-12 cap remove noise. The floor was measured with real Gemini embeddings (on-topic policy text 0.58–0.73), not guessed. Fusion (RRF) runs in app code, so each chunk keeps its raw cosine score. |
+| **Conduct rules live in the criteria** | A skipped step (no identity check) can't be found by searching with what the agent said. So each criterion carries its own `rule`, rendered into the prompt, plus a `source` label. |
+| **Qdrant + Postgres** | Hybrid dense + sparse (IDF) search and tenant payload indexing. Postgres stays the source of truth (point id = chunk id), so the index can always be rebuilt and every hit is re-checked against the caller's org. |
+| **Everything that defines a result is immutable** | Published prompt and criteria versions and configs can't change (API 409 + ORM guard). Evaluations store the version ids **and a snapshot of the evidence**, so any past score can be explained exactly. |
+| **Job state in Postgres, Redis only delivers** | Duplicate prevention (partial unique index), atomic claiming, retries with backoff, cancellation between stages, and recovery of stuck or undelivered jobs, all without losing work if Redis restarts. |
+| **Deterministic mock evaluator + real Gemini** | Tests, the seed data, the 20 scenarios and the regression demo run on a rule-based mock (strict and "cheap/lenient" variants plus failure modes), so they're repeatable and cost nothing. The brief explicitly allows mocks. Real Gemini runs live evaluations, the playground and prompt tests, and the scenario runner has `--with-gemini`. |
+| **Free-tier resilience** | A fallback model on 503/429/quota errors, and daily-quota errors aren't retried (retrying just burns quota). Low "thinking" and a 120s timeout keep calls fast. The seeded production config is the mock; switching to Gemini goes through the regression gate like any other change. |
+| **Reviews only on production evaluations** | Playground runs are experiments, and regression runs are checked against expected answers written in advance. "Add to dataset" turns reviewed evaluations into those answers. |
+| **The gate belongs to the dataset** | Thresholds live on the gate dataset. A run counts only if the dataset hasn't changed since. Reviewers can curate items but can't lower the bar (needs `config:promote`). |
+| **React + Vite, not Next.js** | A logged-in dashboard behind an API doesn't need SSR. Vite proxies `/api`, so there's no CORS or API URL to configure. |
+
+### What I skipped or kept simple
+
+- **LLM claim extraction as the query mode.** The config field exists (`query_mode`), but only the exchange mode is built. It would cost an extra LLM call per evaluation, and the regression tooling can measure whether it's worth that.
+- **Bonus items:** built: hybrid search, model fallback, configurable retrieval settings per config. Not built: Langfuse/OpenTelemetry (the execution trace covers the same data in-app), MCP, multi-model consensus, automatic sampling, scheduled regression and quality alerts, CI/CD.
+- **Analytics** aggregate in Python over filtered rows. Fine at demo scale; at volume they'd move to SQL aggregates or materialized views.
+- **Known limitations:**
+  - A conduct `rule` can drift from the policy document it summarises. It's mitigated by versioning and the `source` label.
+  - Two simultaneous uploads of the same file: the second fails on the unique constraint instead of being counted as duplicates (safe, but not graceful).
+  - Any change to a dataset (even its description) invalidates earlier gate runs. Conservative by design.
+  - The mock evaluator is heuristic; real models behave differently, which is why the gate exists.
+  - The frontend runs the Vite dev server in Docker (not a production build), with no code-splitting.
+  - Auth is JWT only (8h, no refresh tokens or SSO).
+  - Tests run on SQLite. Migrations are checked against the models with `alembic check` and applied to Postgres in Docker.
 
 ## Roles and permissions
 
