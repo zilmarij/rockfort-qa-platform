@@ -307,3 +307,32 @@ docker compose exec api python -m app.scripts.run_scenarios --with-gemini   # + 
 ```
 
 The report lists expected vs actual per scenario, metrics per config, latency and cost, the gate result, and the conversations that flipped between the current and the cheaper config.
+
+## Dashboard and analytics
+
+`GET /api/dashboard` (filters: `date_from`, `date_to`, `channel`, `config_id`) returns everything the brief lists:
+
+- **Volume:** total conversations, evaluated conversations, pending reviews (and how many are flagged).
+- **Quality:** average quality score, pass rate, potential policy violations, human-reviewed evaluations.
+- **AI accuracy:** pass/fail agreement with reviewers, Cohen's kappa, claim acceptance, average score gap.
+- **Spend and speed:** token consumption, estimated AI cost (split by production / playground / regression), average evaluation latency.
+
+Rules behind the numbers:
+- Quality numbers use **production** evaluations only, and skip evaluations a reviewer rejected as unusable.
+- **Spend** counts every execution, failed and retried attempts included, because that's what was actually spent.
+
+The view depends on the role:
+- **Reviewers** see quality but not cost.
+- **Support agents** get a personal view: their own reviewed results and the criteria to improve.
+- **Super admins** get `GET /api/dashboard/platform`, one row per organization.
+
+**Reports** (`/api/analytics/...`, same filters plus `criterion`):
+
+| Report | Shows |
+|---|---|
+| `quality-trends` | Per day: evaluations, average score, pass rate, violations (+ the chosen criterion's average) |
+| `recurring-complaints` | What customers contact support about, with volume, fail rate and violations per topic |
+| `compliance-issues` | Most-failed criteria, mandatory failures, claim verdict counts, **most-breached policy sections** |
+| `review-disagreement` | AI-vs-human agreement (overall and per criterion, including whether the AI is too lenient or too harsh) |
+| `costs` | Spend per day and per model, including failed attempts |
+| `model-performance` | Per config: volume, score, pass rate, latency, cost, human agreement, latest regression metrics and gate result |
