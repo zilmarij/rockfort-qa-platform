@@ -129,3 +129,10 @@ def test_import_history(client, qm_a):
     _upload(client, qm_a, "acme_calls.csv", (SAMPLES / "acme_calls.csv").read_bytes())
     history = client.get("/api/conversations/imports", headers=qm_a).json()
     assert history[0]["filename"] == "acme_calls.csv" and history[0]["source_format"] == "csv"
+
+
+def test_json_content_in_a_txt_file_is_detected(client, qm_a):
+    r = _upload(client, qm_a, "renamed.txt", json.dumps(_conv(ext_id="TXT-JSON")))
+    body = r.json()
+    assert r.status_code == 201 and body["imported"] == 1 and body["source_format"] == "json"
+    assert "contains JSON" in body["warnings"][0]["warning"]

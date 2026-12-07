@@ -45,7 +45,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
             </div>
             {[...r.errors, ...r.warnings].slice(0, 8).map((e: any, i: number) => (
               <div key={i} className="mt-1 text-xs text-slate-600">
-                #{e.index} {e.external_id ?? ""}: {e.error ?? e.warning}
+                {e.index >= 0 ? `#${e.index} ${e.external_id ?? ""}: ` : ""}{e.error ?? e.warning}
               </div>
             ))}
           </div>

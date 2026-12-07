@@ -62,7 +62,17 @@ def import_file(db: Session, *, org_id: uuid.UUID, uploaded_by: uuid.UUID | None
     except UnicodeDecodeError as e:
         raise FileFormatError("file must be UTF-8 encoded") from e
 
-    raw_items = PARSERS[fmt](text)
+    sniff_warning = None
+    if fmt == "txt" and text.lstrip()[:1] in ("{", "["):
+        # A .txt file that actually contains JSON (common when files are renamed or exported):
+        # parse it as JSON instead of failing on the first line.
+        try:
+            raw_items = PARSERS["json"](text)
+            fmt, sniff_warning = "json", "file has a .txt extension but contains JSON; it was imported as JSON"
+        except FileFormatError:
+            raw_items = PARSERS["txt"](text)
+    else:
+        raw_items = PARSERS[fmt](text)
     if len(raw_items) > MAX_CONVERSATIONS_PER_FILE:
         raise FileFormatError(f"too many conversations in one file (max {MAX_CONVERSATIONS_PER_FILE})")
 
@@ -83,7 +93,7 @@ def import_file(db: Session, *, org_id: uuid.UUID, uploaded_by: uuid.UUID | None
         select(Conversation.external_id).where(Conversation.org_id == org_id, Conversation.external_id.is_not(None))
     ))
 
-    errors, warnings = [], []
+    errors, warnings = [], ([{"index": -1, "warning": sniff_warning}] if sniff_warning else [])
     for index, raw in enumerate(raw_items):
         if default_channel and not raw.get("channel"):
             raw["channel"] = default_channel
