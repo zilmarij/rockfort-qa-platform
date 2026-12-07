@@ -29,8 +29,18 @@ TOPICS = {
     "cancel": r"cancel",
     "return": r"\breturn",
     "replacement": r"replace|pickup|pick up",
+    "installation": r"install",
+    "price_match": r"price.?match",
+    "billing": r"\bbill|credit|charge|invoice",
+    "roaming": r"roam",
+    "plan": r"\bplan\b|upgrade|downgrade",
+    "sim": r"\bsim\b|esim",
+    "card": r"\bcard\b|chargeback|dispute",
+    "fee": r"\bfee\b|\bfees\b",
+    "fraud": r"fraud|unauthori[sz]ed transaction",
 }
-CLAIM_HINT = re.compile(r"\d|refund|discount|voucher|warrant|free|cancel|replace|deliver|guarantee|policy|return",
+CLAIM_HINT = re.compile(r"\d|refund|discount|voucher|warrant|free|cancel|replace|deliver|guarantee|policy|return|"
+                        r"offer|price",
                         re.I)
 _DURATION = re.compile(r"(\d+)\s*(?:to|-|–)?\s*(\d+)?\s*(business\s+)?(hours?|days?|months?|weeks?)", re.I)
 _PERCENT = re.compile(r"(\d+)\s*%")

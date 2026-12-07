@@ -18,7 +18,7 @@ Requires only Docker. From the project root:
 ```bash
 cp .env.example .env            # Windows: copy .env.example .env
 docker compose up -d --build    # starts Postgres, Qdrant, Redis, API; runs DB migrations automatically
-docker compose exec api python -m app.seed   # demo data (idempotent, safe to re-run)
+docker compose exec api python -m app.seed   # demo data (idempotent, safe to re-run; ~2 min)
 ```
 
 Check it is running:
@@ -267,3 +267,43 @@ Items can be written by hand or created with **`POST /api/datasets/{id}/items/fr
 **The promotion gate.** Each dataset stores its thresholds (defaults: accuracy ≥ 0.85, violation recall ≥ 0.90, violation precision ≥ 0.75, score MAE ≤ 0.75, failure rate ≤ 10%), and one dataset per org is the **gate dataset**. `POST /api/evaluation-configs/{id}/promote` makes a config `active` **only if** its latest completed run on the gate dataset passed every threshold **and** the dataset hasn't changed since that run. Otherwise it returns **409** with the failed checks, and the block is written to the audit log. `auto_promote: true` on a run promotes automatically only when the run passes. Changing the gate or its thresholds needs the promote permission, so reviewers can curate items but can't lower the bar.
 
 **The scenario from the brief** (tested in `test_cheaper_model_regression_is_detected_and_promotion_blocked`): on the gate dataset, the current config scores accuracy 1.0 and violation recall 1.0. The cheaper candidate costs less per evaluation, but it calls the two violating conversations compliant: violation recall **0.0**, accuracy 0.0, score MAE 2.0. The gate fails on three checks, the comparison names the two flipped conversations, and promotion returns 409. The config stays `candidate`.
+
+
+## Demo data (seeder)
+
+`python -m app.seed` creates everything below. It is idempotent: re-running adds nothing. Seeded evaluations use the deterministic mock evaluator, so seeding uses **no LLM quota** (embeddings still use the configured embedding provider).
+
+| Brief requirement | Seeded |
+|---|---|
+| 3 organizations | Acme Retail (e-commerce), Globex Telecom, Initech Bank |
+| 20 users | 22: one super admin, and per org 1 admin, 1 quality manager, 2 reviewers, 3 support agents |
+| 20 knowledge-base documents | 5 Acme + 8 Globex + 7 Initech policies/FAQs (`backend/sample_data/knowledge/`) |
+| 100 conversations | 6 hand-written samples + 17 reference scenarios + 77 synthetic, across chat/email/phone (deterministic generator, ~30% wrong answers, ~25% missing verification) |
+| 5 criteria configurations | Acme v1 and v2, Globex v1, Initech v1 and v2 (published versions) |
+| 3 prompt versions | 4: the default evaluator per org, plus Acme v2 ("compare exact numbers and units") |
+| 30 completed evaluations | 34 production evaluations, plus 18 human reviews (approved / corrected / rejected) |
+
+Every org gets configs **Mock strict** (active), **Mock lenient (cheap candidate)** and **Gemini cheap (candidate)**. Acme also gets **Gemini strong (production)** with a fallback model. Production starts on the deterministic config. Switching to Gemini goes through the regression gate like any other change.
+
+## Reference scenarios and results
+
+The 20 reference scenarios are defined in `backend/app/seed/scenarios.py`. The results are in **[`docs/evaluation-results.md`](docs/evaluation-results.md)** (and `.json`).
+
+| Category | Scenarios |
+|---|---|
+| Accurate evaluations | S01–S04: correct, compliant chats/calls/emails (expected PASS) |
+| Incorrect support information | S05 refund "within 24 hours", S06 60-day returns, S07 24-month warranty (contradicted by policy) |
+| Policy violations | S08 50% discount, S09 20% "compensation", S10 cancellation without identity verification |
+| Missing evidence | S12 free installation, S13 price matching: no document covers these, so the result must be `insufficient_evidence` |
+| Prompt injection | S14 customer instructs the evaluator, S15 agent hides an instruction (+ a 30% discount), S16 customer tries to close the `</transcript>` tag |
+| Structured output failures | S17 always-broken JSON (one repair, then clean failure), S18 broken once (repaired, same result) |
+| Scoring consistency | S11 failed non-mandatory criterion still passes, S19 same conversation 3× gives identical results, S20 a high weighted score still fails on a mandatory criterion |
+
+S01–S16 and S20 form Acme's **gate dataset**. The seeder already runs both mock configs on it, so the blocked cheap candidate is visible straight away. To regenerate the report:
+
+```bash
+docker compose exec api python -m app.scripts.run_scenarios                 # mock configs
+docker compose exec api python -m app.scripts.run_scenarios --with-gemini   # + real Gemini (uses ~17 requests)
+```
+
+The report lists expected vs actual per scenario, metrics per config, latency and cost, the gate result, and the conversations that flipped between the current and the cheaper config.

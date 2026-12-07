@@ -56,12 +56,27 @@ def seed_orgs_and_users(db) -> dict[str, Organization]:
 
 
 def main() -> None:
-    from app.seed.acme_demo import seed_acme
+    from sqlalchemy import func
+
+    from app.models import (Conversation, CriteriaSetVersion, Evaluation, EvaluationReview, KnowledgeDocument,
+                            PromptVersion, Purpose)
+    from app.seed.demo import seed_org
 
     with SessionLocal() as db:
         seed_orgs_and_users(db)
-        print("Acme Retail demo data:")
-        seed_acme(db)
+        for slug in ("acme-retail", "globex-telecom", "initech-bank"):
+            seed_org(db, slug)
+
+        def count(q):
+            return db.scalar(q) or 0
+        print("Totals:")
+        print(f"  organizations {count(select(func.count(Organization.id)))}, users {count(select(func.count(User.id)))}, "
+              f"knowledge documents {count(select(func.count(KnowledgeDocument.id)))}, "
+              f"conversations {count(select(func.count(Conversation.id)))}")
+        print(f"  criteria versions {count(select(func.count(CriteriaSetVersion.id)))}, "
+              f"prompt versions {count(select(func.count(PromptVersion.id)))}, "
+              f"production evaluations {count(select(func.count(Evaluation.id)).where(Evaluation.purpose == Purpose.PRODUCTION))}, "
+              f"reviews {count(select(func.count(EvaluationReview.id)))}")
         print(f"Seed complete. Demo password for every user: {DEMO_PASSWORD}")
 
 

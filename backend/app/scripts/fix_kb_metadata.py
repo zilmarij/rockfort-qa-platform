@@ -13,9 +13,9 @@ from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.models import KnowledgeDocument
 from app.rag.vector_store import get_vector_store
-from app.seed.acme_demo import KB
+from app.seed.content import KB
 
-CORRECT = {filename: (doc_type, title) for filename, doc_type, title in KB}
+CORRECT = {fn: (dt, t) for docs in KB.values() for fn, dt, t in docs}  # same file names map to the same type
 
 
 def main(apply: bool) -> None:
